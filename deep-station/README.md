@@ -1,6 +1,6 @@
 # Deep Station
 
-**Status: M0 spike, runs in Power Apps** (Workbench, solution 1.0.0.3, played on Android). An original first-person shooter in
+**Status: M0 spike, runs in Power Apps** (Workbench, solution 1.0.0.7, played on Android and desktop). An original first-person shooter in
 the early-1990s style, built as a canvas Power App. All game logic runs in Power Fx on one Timer. A single PCF
 code component, `RaycastView`, draws the 3D view, plays sound, and captures keyboard and mouse.
 
@@ -94,7 +94,7 @@ Play in **Preview** or the published player with **DIAG** on, and note:
 | R6 animation and listeners | the view moves at all in player, Studio, Teams | works in player |
 
 Controls on a phone: see step 4 above. Keyboard: click the view, WASD move, mouse or ←/→ turn, Shift run, click or Ctrl fire, E or Space use,
-1–2 weapon, Esc pause.
+1–2 weapon, Esc pause. Doors also open when you walk into them; the line under the view names the key when one is ahead.
 
 ## Local test (Linux or Windows, no Power Apps needed)
 
