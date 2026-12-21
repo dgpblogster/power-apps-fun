@@ -109,8 +109,10 @@ children += stat("Armor", "ARMOR", '=ctxArmor & "%"', VIEW_X + 170, 130)
 children += stat("Ammo", "RIVETS", '=ctxAmmoRivet', VIEW_X + 310, 130)
 children += stat("Weapon", "WEAPON", '=Switch(ctxWeapon, 1, "WRENCH", 2, "RIVET", "-")', VIEW_X + 450, 170)
 children += stat("Kills", "KILLS", '=ctxKills & "/" & Min(nfEnemyTotal, ctxSlots)', VIEW_X + 630, 140)
-children += label("lblMsg", "=ctxMsg", AMBER, "13", VIEW_X + 14, BAR_Y + 70, 600, 24,
-                  visible='ctxMsg <> ""')
+# message line: the current message, else a hint for what is ahead (door, exit)
+children += label("lblMsg",
+    '=If(ctxMsg <> "", ctxMsg, ctxMode = "Playing", AheadHint(ctxPX, ctxPY, ctxYaw, ctxDoors, ctxChips), "")',
+    AMBER, "14", VIEW_X + 14, BAR_Y + 68, 630, 28)
 
 # spike diagnostics: measured tick rate and the active enemy slot count
 children += label("lblTps",
