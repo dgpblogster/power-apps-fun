@@ -163,6 +163,9 @@ export class RaycastView implements ComponentFramework.StandardControl<IInputs, 
                 if (this.latencies.length > 20) this.latencies.shift();
             }
         }
+        // a latched fire press is released once the tick shows it fired: shot (1) or empty click (9) sound,
+        // or weapon frame 1 (the tick that fired; frames 2-3 are the tail of an earlier shot)
+        this.input.onTick(f.tick, f.wframe === 1 || f.events.indexOf(1) >= 0 || f.events.indexOf(9) >= 0);
         for (const e of f.events) {
             this.sound.play(e);
             if (e === 2) this.hitUntil = now + 220;

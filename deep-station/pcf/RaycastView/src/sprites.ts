@@ -131,7 +131,8 @@ const barrel: Draw = (g) => { g.fillStyle = "#2a4d2a"; g.fillRect(20, 30, 24, 34
 
 export function buildSprites(): Map<number, SpriteArt> {
     const m = new Map<number, SpriteArt>();
-    m.set(KIND.drone, makeArt(drone, 5, 0.75, 0.25));
+    // lift 0.1: the sphere (art rows 12-48, centre row 30 of 64) is centred at eye height 0.5, on the crosshair
+    m.set(KIND.drone, makeArt(drone, 5, 0.75, 0.1));
     m.set(KIND.crawler, makeArt(crawler, 5, 0.6, 0));
     m.set(KIND.welder, makeArt(welder, 5, 0.9, 0));
     m.set(KIND.brute, makeArt(welder, 5, 1.0, 0));
