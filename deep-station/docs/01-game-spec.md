@@ -470,7 +470,7 @@ Play-test fixes (2026-12-21, solutions 1.0.0.4 to 1.0.0.7):
   names the key when a door or the exit is ahead, and the level starts with a one-line goal.
 - **Fire presses latch** in the view until a frame shows the shot (weapon frame 1, or sound 1 or 9), for at
   most 12 ticks. The tick only sees the fire bit when it reads `Keys`, so a 120 ms drag-mode click, a short
-  tap, or a press during the cooldown was lost (the local muzzle flash hid it).
+  tap, or a press during the cooldown was lost (the local muzzle flash hid it). Confirmed in play: shots hit.
 - **Drones float at eye height** (sprite lift 0.25 to 0.1): the sphere sits on the crosshair. Aim is
   horizontal only, so this changed the picture, not hits.
 
