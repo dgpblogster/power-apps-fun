@@ -441,11 +441,11 @@ deep-station/
   docs/02-platform-decision.md
 ```
 
-## 19. Implementation status (2026-11-06)
+## 19. Implementation status (2026-12-21)
 
 | Milestone | Status | Notes |
 |---|---|---|
-| M0 Spike | **Runs in Power Apps** (2026-11-06): solution 1.0.0.3 imported into Workbench, validated in Studio, played in the Power Apps Android app. Spike numbers (R1–R6) not yet recorded | `RaycastView` builds with `pcf-scripts`. Generator emits the app with 12 configurable slots. In the local harness (headless Chromium, software rendering, a JavaScript stand-in for the tick) the view draws at 47–59 fps with textures, light, doors and depth-clipped sprites; input → tick → view round trip 16–41 ms median. Power Fx not yet compiled in Studio |
+| M0 Spike | **Runs in Power Apps** (2026-11-06, Android; play-tested on desktop 2026-12-21): solution 1.0.0.7 in Workbench, validated in Studio. Spike numbers (R1–R6) not yet recorded | `RaycastView` builds with `pcf-scripts`. Generator emits the app with 12 configurable slots. In the local harness (headless Chromium, software rendering, a JavaScript stand-in for the tick) the view draws at 47–59 fps with textures, light, doors and depth-clipped sprites; input → tick → view round trip 16–41 ms median. Power Fx not yet compiled in Studio |
 
 Touch controls (M5) moved into M0 because the first test device is an Android phone: left-thumb stick (far
 push runs), drag on the right to turn, FIRE and USE buttons; the overlay appears on the first touch or when
@@ -458,6 +458,21 @@ the component was imported, RaycastView was added in Studio and saved, and the e
 became `canvas/base`: `Controls/4.json` keeps one RaycastView instance whose template holds the dynamic
 control definition, and `Resources/Controls/` holds the embedded bundle, which `build.sh` refreshes on every
 build. A `PcfTemplates` entry alone was not enough. If the manifest's properties change, repeat the export.
+The app runs the bundle embedded in its msapp, so a change to the view's code alone ships by refreshing that
+copy; the manifest version stays 0.1.0.
+
+Play-test fixes (2026-12-21, solutions 1.0.0.4 to 1.0.0.7):
+
+- **Edge inputs are read once per tick.** The view notifies between the tick's `UpdateContext` steps, and the
+  commit re-read `UseSeq` / `WeaponSeq`, so a press arriving mid-tick was marked seen and never acted on.
+  The tick now reads them in `sIn` and commits those values.
+- **Doors open when walked into** (within one cell); USE (Space or E) reaches 1.5 cells. The message line
+  names the key when a door or the exit is ahead, and the level starts with a one-line goal.
+- **Fire presses latch** in the view until a frame shows the shot (weapon frame 1, or sound 1 or 9), for at
+  most 12 ticks. The tick only sees the fire bit when it reads `Keys`, so a 120 ms drag-mode click, a short
+  tap, or a press during the cooldown was lost (the local muzzle flash hid it).
+- **Drones float at eye height** (sprite lift 0.25 to 0.1): the sphere sits on the crosshair. Aim is
+  horizontal only, so this changed the picture, not hits.
 
 M0 already goes beyond the flat-shaded plan: procedural textures, sprites, sound, doors that slide open,
 pickups, hitscan, and enemies that wake, chase, and shoot are all in, because each one exercises the contract

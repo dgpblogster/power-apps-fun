@@ -11,6 +11,7 @@ App:
       nfLight = "6666666666666666666666666666677777769999999999999999999667777776999999999999999999966777777699999999999999999996677777769999999999999999999666666666999999999999999999966444444499999999999666666666644444446666666666655555555664444445555555555565555555566444444555555555556555555556644444455555555555655555555664444445555555555565555555566444444555555555556666666666644444455555555555555555555664444445555555555555555555566666666666666666666666666666";
       nfDoorMap = "---------------------------------------------------------------A-------------------------------------------------------------------B------------C----------------------------------------------D------------------E--------------------------------------------------------------------------------------------------------F-----------------------------------------G------------------------------------------------------------------------------------------";
       nfDoorIds = "ABCDEFGHIJKLMNOP";
+      nfDoorKinds = "DDDDDDD";
       nfStartX = 3.5;
       nfStartY = 2.5;
       nfStartYaw = 0;
@@ -30,6 +31,22 @@ App:
       CellIdx(x: Number, y: Number): Number = RoundDown(y, 0) * nfMapW + RoundDown(x, 0) + 1;
       CellAt(x: Number, y: Number): Text = If(x < 0 || y < 0 || x >= nfMapW || y >= nfMapH, "1", Mid(nfMap, CellIdx(x, y), 1));
       DoorOpen(i: Number, doors: Text): Number = Value(Mid(doors, Find(Mid(nfDoorMap, i, 1), nfDoorIds), 1));
+      // door id (1-16) of the cell at x, y, or 0; safe outside the map (probes reach 1.5 cells ahead)
+      DoorIdAt(x: Number, y: Number): Number =
+          If(x < 0 || y < 0 || x >= nfMapW || y >= nfMapH, 0, Coalesce(Find(Mid(nfDoorMap, CellIdx(x, y), 1), nfDoorIds), 0));
+      DoorLocked(id: Number, chips: Text): Boolean =
+          With({k: Mid(nfDoorKinds, Max(1, id), 1)},
+              (k = "a" && Mid(chips, 1, 1) <> "1") || (k = "c" && Mid(chips, 2, 1) <> "1") || (k = "v" && Mid(chips, 3, 1) <> "1"));
+      // what the message line suggests for the cell ahead (also shown when nothing else is being said)
+      AheadHint(x: Number, y: Number, yaw: Number, doors: Text, chips: Text): Text =
+          With({c: Cos(Radians(yaw)), s: Sin(Radians(yaw))},
+              With({near: DoorIdAt(x + c, y + s), far: DoorIdAt(x + 1.5 * c, y + 1.5 * s)},
+                  With({d: If(near > 0, near, far)},
+                      If(d > 0 && Mid(doors, d, 1) = "0",
+                             If(DoorLocked(d, chips), "LOCKED DOOR: you need an access chip",
+                                "DOOR AHEAD: press Space / USE (or walk in)"),
+                         CellAt(x + c, y + s) = "X", "EXIT AHEAD: press Space / USE (or walk in)",
+                         ""))));
       Solid(x: Number, y: Number, doors: Text): Boolean =
           With({c: CellAt(x, y)},
               If(c = "." || c = "~" || c = "T", false,

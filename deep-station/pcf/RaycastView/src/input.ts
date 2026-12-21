@@ -15,6 +15,7 @@ const KEYMAP: Record<string, number> = {
 
 const MOUSE_DEG_PER_PX = 0.15;
 const KEY_TURN_DEG_S = 180;
+const FIRE_LATCH_TICKS = 12; // give up on a latched press after this many ticks without a shot
 const DRAG_FIRE_PX = 6; // a press that moves less than this without pointer lock counts as a click (fire)
 
 export class Input {
@@ -40,6 +41,12 @@ export class Input {
     private look: { id: number; x: number } | null = null;
     private buttons = new Map<number, number>(); // pointerId -> bit held by a button
     private mouseFire = false;
+    /** A fire press stays latched until a frame from Power Fx confirms a shot (or a timeout), because the tick
+     *  only sees the Keys bitmask at the moment it reads it: a short click or tap, or one that lands during
+     *  the weapon cooldown, would otherwise never reach the tick. */
+    private fireLatch = false;
+    private latchTick = 0;
+    private tick = 0;
     private dragging = false;
     private dragDist = 0;
     private enabled = true;
@@ -90,6 +97,7 @@ export class Input {
         if (!on) {
             this.held = 0;
             this.mouseFire = false;
+            this.fireLatch = false;
             this.clearTouch();
             this.refreshKeys();
             const doc = this.root.ownerDocument;
@@ -118,8 +126,24 @@ export class Input {
     }
 
     private refreshKeys() {
-        const k = this.held | this.touchBits | (this.mouseFire ? BIT.fire : 0);
+        const k = this.held | this.touchBits | (this.mouseFire || this.fireLatch ? BIT.fire : 0);
         if (k !== this.keys) { this.keys = k; this.bump(); }
+    }
+
+    private latchFire() {
+        this.fireLatch = true;
+        this.latchTick = this.tick;
+        this.refreshKeys();
+    }
+
+    /** Called with every new frame. shot: the tick fired (or clicked empty) in this frame. */
+    onTick(tick: number, shot: boolean) {
+        const reset = tick < this.tick; // level restart: tick numbering starts again
+        this.tick = tick;
+        if (this.fireLatch && (shot || reset || tick - this.latchTick >= FIRE_LATCH_TICKS)) {
+            this.fireLatch = false;
+            this.refreshKeys();
+        }
     }
 
     private onKeyDown = (e: KeyboardEvent) => {
@@ -129,7 +153,11 @@ export class Input {
             return;
         }
         const bit = KEYMAP[e.code];
-        if (bit) { this.held |= bit; this.refreshKeys(); e.preventDefault(); return; }
+        if (bit) {
+            this.held |= bit;
+            if (bit === BIT.fire && !e.repeat) this.latchFire();
+            this.refreshKeys(); e.preventDefault(); return;
+        }
         if (e.repeat) { e.preventDefault(); return; }
         switch (e.code) {
             case "KeyE": case "Space": this.useSeq++; this.bump(); break;
@@ -156,7 +184,7 @@ export class Input {
         this.root.focus({ preventScroll: true });
         if (!this.enabled) return;
         if (this.locked) {
-            if (e.button === 0) { this.mouseFire = true; this.refreshKeys(); }
+            if (e.button === 0) { this.mouseFire = true; this.latchFire(); }
             return;
         }
         this.dragging = true;
@@ -181,9 +209,8 @@ export class Input {
             return;
         }
         if (this.dragging && e.type === "mouseup" && this.dragDist < DRAG_FIRE_PX && this.lockRefused) {
-            // fallback mode: a click without a drag is a single shot
-            this.mouseFire = true; this.refreshKeys();
-            setTimeout(() => { this.mouseFire = false; this.refreshKeys(); }, 120);
+            // fallback mode: a click without a drag is a single shot, latched until the tick fires it
+            this.latchFire();
         }
         this.dragging = false;
     };
@@ -243,7 +270,7 @@ export class Input {
         const rect = this.surface.getBoundingClientRect();
         const x = e.clientX - rect.left, y = e.clientY - rect.top;
         const L = this.touchLayout();
-        if (Math.hypot(x - L.fire.x, y - L.fire.y) < L.r) { this.buttons.set(e.pointerId, BIT.fire); this.recomputeTouch(); return; }
+        if (Math.hypot(x - L.fire.x, y - L.fire.y) < L.r) { this.buttons.set(e.pointerId, BIT.fire); this.fireLatch = true; this.latchTick = this.tick; this.recomputeTouch(); return; }
         if (Math.hypot(x - L.use.x, y - L.use.y) < L.r * 0.8) { this.useSeq++; this.bump(); this.buttons.set(e.pointerId, 0); return; }
         if (x < L.w * 0.45 && !this.stick) { this.stick = { id: e.pointerId, ox: x, oy: y, x, y }; this.recomputeTouch(); return; }
         if (!this.look) this.look = { id: e.pointerId, x };

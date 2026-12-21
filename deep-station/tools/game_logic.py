@@ -50,6 +50,7 @@ nfMapData = {pfx_text(level.map_data)};
 nfLight = {pfx_text(level.light)};
 nfDoorMap = {pfx_text(level.door_map)};
 nfDoorIds = "ABCDEFGHIJKLMNOP";
+nfDoorKinds = {pfx_text("".join(c for c in level.cells if c in "Dacv")[:16])};
 nfStartX = {num(sx)};
 nfStartY = {num(sy)};
 nfStartYaw = {num(float(syaw))};
@@ -72,6 +73,22 @@ _HELPERS = """// ---- geometry helpers (pure functions; doors are passed in beca
 CellIdx(x: Number, y: Number): Number = RoundDown(y, 0) * nfMapW + RoundDown(x, 0) + 1;
 CellAt(x: Number, y: Number): Text = If(x < 0 || y < 0 || x >= nfMapW || y >= nfMapH, "1", Mid(nfMap, CellIdx(x, y), 1));
 DoorOpen(i: Number, doors: Text): Number = Value(Mid(doors, Find(Mid(nfDoorMap, i, 1), nfDoorIds), 1));
+// door id (1-16) of the cell at x, y, or 0; safe outside the map (probes reach 1.5 cells ahead)
+DoorIdAt(x: Number, y: Number): Number =
+    If(x < 0 || y < 0 || x >= nfMapW || y >= nfMapH, 0, Coalesce(Find(Mid(nfDoorMap, CellIdx(x, y), 1), nfDoorIds), 0));
+DoorLocked(id: Number, chips: Text): Boolean =
+    With({k: Mid(nfDoorKinds, Max(1, id), 1)},
+        (k = "a" && Mid(chips, 1, 1) <> "1") || (k = "c" && Mid(chips, 2, 1) <> "1") || (k = "v" && Mid(chips, 3, 1) <> "1"));
+// what the message line suggests for the cell ahead (also shown when nothing else is being said)
+AheadHint(x: Number, y: Number, yaw: Number, doors: Text, chips: Text): Text =
+    With({c: Cos(Radians(yaw)), s: Sin(Radians(yaw))},
+        With({near: DoorIdAt(x + c, y + s), far: DoorIdAt(x + 1.5 * c, y + 1.5 * s)},
+            With({d: If(near > 0, near, far)},
+                If(d > 0 && Mid(doors, d, 1) = "0",
+                       If(DoorLocked(d, chips), "LOCKED DOOR: you need an access chip",
+                          "DOOR AHEAD: press Space / USE (or walk in)"),
+                   CellAt(x + c, y + s) = "X", "EXIT AHEAD: press Space / USE (or walk in)",
+                   ""))));
 Solid(x: Number, y: Number, doors: Text): Boolean =
     With({c: CellAt(x, y)},
         If(c = "." || c = "~" || c = "T", false,
@@ -109,7 +126,8 @@ def start_game(level):
             "  ctxPX: nfStartX, ctxPY: nfStartY, ctxYaw: nfStartYaw, ctxHealth: 100, ctxArmor: 0,\n"
             "  ctxWeapon: 2, ctxAmmoRivet: 50, ctxCooldown: 0, ctxWFrame: 0, ctxFlash: 0, ctxHurtTicks: 0,\n"
             "  ctxDoors: \"0000000000000000\", ctxDoorAnimId: 0, ctxDoorAnimStep: 0, ctxChips: \"000\",\n"
-            f"  ctxTaken: \"{item_flags}\", ctxKills: 0, ctxEvents: \"\", ctxMsg: \"\", ctxMsgTicks: 0, ctxHazardTicks: 0,\n"
+            f"  ctxTaken: \"{item_flags}\", ctxKills: 0, ctxEvents: \"\", ctxHazardTicks: 0,\n"
+            "  ctxMsg: \"Find the exit. Space opens doors (or walk in).\", ctxMsgTicks: 200,\n"
             "  ctxUseSeen: Coalesce(pcfView.UseSeq, 0), ctxWeaponSeen: Coalesce(pcfView.WeaponSeq, 0), ctxEcho: 0,\n  "
             + ",\n  ".join(parts) + "\n})")
 
@@ -206,25 +224,30 @@ def tick(level):
     items = _items_block(level)
 
     return f"""
-// ---- sIn: input (outputs of the view, read once per tick) ----
+// ---- sIn: input (outputs of the view, read ONCE per tick: the view can notify between the steps below,
+//      so the commit stores these values, never a fresh read; a fresh read there drops Use / weapon presses) ----
 UpdateContext({{sIn:
   With(
     {{k: If(ctxMode = "Playing", Coalesce(pcfView.Keys, 0), 0),
      yaw: Coalesce(pcfView.Yaw, ctxYaw),
-     useNow: Coalesce(pcfView.UseSeq, 0) <> ctxUseSeen,
-     wpnNow: Coalesce(pcfView.WeaponSeq, 0) <> ctxWeaponSeen}},
+     useSeq: Coalesce(pcfView.UseSeq, 0),
+     wpnSeq: Coalesce(pcfView.WeaponSeq, 0),
+     wpnReq: Coalesce(pcfView.WeaponReq, 0)}},
     With(
       {{fwd: B2N(Bit(k, 1)) - B2N(Bit(k, 2)),
        str: B2N(Bit(k, 8)) - B2N(Bit(k, 4)),
        spd: If(Bit(k, 16), nfRun, nfWalk),
-       rad: Radians(yaw)}},
+       rad: Radians(yaw),
+       useNow: useSeq <> ctxUseSeen,
+       wpnNow: wpnSeq <> ctxWeaponSeen}},
       With(
         {{f: If(fwd <> 0 && str <> 0, 0.7071, 1)}},
         {{tick: ctxTick + 1, k: k, yaw: yaw, rad: rad,
+         useSeq: useSeq, wpnSeq: wpnSeq,
          fire: Bit(k, 32),
          use: useNow && ctxMode = "Playing",
          restart: useNow && ctxMode <> "Playing",
-         wpn: If(wpnNow && (pcfView.WeaponReq = 1 || pcfView.WeaponReq = 2), pcfView.WeaponReq, ctxWeapon),
+         wpn: If(wpnNow && (wpnReq = 1 || wpnReq = 2), wpnReq, ctxWeapon),
          dx: (Cos(rad) * fwd - Sin(rad) * str) * spd * f,
          dy: (Sin(rad) * fwd + Cos(rad) * str) * spd * f}}
       )))}});
@@ -237,27 +260,31 @@ UpdateContext({{sPl:
     With(
       {{nx: nx0, ny: If(Blocked(nx0, ctxPY + sIn.dy, nfRadius, ctxDoors), ctxPY, ctxPY + sIn.dy)}},
       With(
-        {{front: CellIdx(nx + Cos(sIn.rad), ny + Sin(sIn.rad)),
-         frontCell: CellAt(nx + Cos(sIn.rad), ny + Sin(sIn.rad)),
+        {{frontCell: CellAt(nx + Cos(sIn.rad), ny + Sin(sIn.rad)),
+         near: DoorIdAt(nx + Cos(sIn.rad), ny + Sin(sIn.rad)),
+         far: DoorIdAt(nx + 1.5 * Cos(sIn.rad), ny + 1.5 * Sin(sIn.rad)),
+         push: Bit(sIn.k, 1),
          onHazard: CellAt(nx, ny) = "~",
           {items}}},
         With(
-          {{doorId: If(sIn.use, Find(Mid(nfDoorMap, front, 1), nfDoorIds), 0),
-           locked: (frontCell = "a" && Mid(ctxChips, 1, 1) <> "1") || (frontCell = "c" && Mid(ctxChips, 2, 1) <> "1") || (frontCell = "v" && Mid(ctxChips, 3, 1) <> "1")}},
+          // USE reaches 1.5 cells; walking forward into a door (within 1 cell) opens it too
+          {{doorId: If(sIn.use, If(near > 0, near, far), push && near > 0, near, 0)}},
           With(
-            {{opening: doorId > 0 && !locked && Mid(ctxDoors, doorId, 1) = "0" && ctxDoorAnimId = 0,
+            {{locked: doorId > 0 && DoorLocked(doorId, ctxChips),
              animStep: If(ctxDoorAnimId > 0, ctxDoorAnimStep + 1, 0)}},
+          With(
+            {{opening: doorId > 0 && !locked && Mid(ctxDoors, doorId, 1) = "0" && ctxDoorAnimId = 0}},
             {{x: nx, y: ny,
              doors: If(ctxDoorAnimId > 0, Replace(ctxDoors, ctxDoorAnimId, 1, Text(Min(9, animStep))), ctxDoors),
              animId: If(opening, doorId, ctxDoorAnimId > 0 && animStep < 9, ctxDoorAnimId, 0),
              animStep: If(opening, 0, animStep),
-             exit: sIn.use && frontCell = "X",
+             exit: (sIn.use || push) && frontCell = "X",
              lockedMsg: doorId > 0 && locked,
              hazard: onHazard && Mod(ctxHazardTicks + 1, 20) = 0,
              hazardTicks: If(onHazard, ctxHazardTicks + 1, 0),
              taken: taken, heal: heal, ammo: ammo, picked: picked,
              ev: If(opening, ";{SND['door']}", "") & If(picked, ";{SND['pickup']}", "")}}
-          )))))}});
+          ))))))}});
 // ---- sC0: is the player alive this tick (enemies stop firing at a corpse) ----
 UpdateContext({{sC0: {{alive: ctxMode = "Playing"}}}});
 // ---- sWp: weapon switch, cooldown, firing, hitscan ----
@@ -297,7 +324,7 @@ UpdateContext({{sC:
       {{dmg: dmg, hp: hp, died: sC0.alive && hp <= 0, kills: {enemy_kills}}}))}});
 UpdateContext({{
   ctxTick: sIn.tick, ctxYaw: sIn.yaw, ctxEcho: Coalesce(pcfView.Stamp, 0),
-  ctxUseSeen: Coalesce(pcfView.UseSeq, 0), ctxWeaponSeen: Coalesce(pcfView.WeaponSeq, 0), ctxWeapon: sIn.wpn,
+  ctxUseSeen: sIn.useSeq, ctxWeaponSeen: sIn.wpnSeq, ctxWeapon: sIn.wpn,
   ctxPX: sPl.x, ctxPY: sPl.y, ctxDoors: sPl.doors, ctxDoorAnimId: sPl.animId, ctxDoorAnimStep: sPl.animStep,
   ctxTaken: sPl.taken, ctxHazardTicks: sPl.hazardTicks,
   ctxAmmoRivet: sWp.ammo + sPl.ammo, ctxCooldown: sWp.cool, ctxWFrame: sWp.wframe,
